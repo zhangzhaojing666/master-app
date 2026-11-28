@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 允许 http:// 明文：第三方图床 / 自建中转站 / 本地 API 网关 -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">10.0.2.2</domain>
+        <domain includeSubdomains="true">t.alcy.cc</domain>
+        <domain includeSubdomains="true">www.loliapi.com</domain>
+        <domain includeSubdomains="true">api.lolicon.app</domain>
+        <domain includeSubdomains="true">image.pollinations.ai</domain>
+    </domain-config>
+</network-security-config>
