@@ -64,6 +64,15 @@ img{display:block;max-width:100%}
 .chip.on{background:rgba(180,139,255,.20);border-color:rgba(180,139,255,.7);color:#fff;box-shadow:0 0 18px -6px rgba(180,139,255,.9)}
 
 /* ============ 开场动画 ============ */
+/* ============ 标签库工具栏 ============ */
+.tag-bar{display:flex;align-items:center;justify-content:space-between;margin:2px 0 8px}
+.tag-bar>span{font-size:11px;letter-spacing:.16em;color:rgba(255,255,255,.36)}
+.tag-refresh{padding:6px 12px;border-radius:999px;font-size:11.5px;color:rgba(255,255,255,.72);
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);transition:.16s}
+.tag-refresh:active{transform:scale(.96);background:rgba(180,139,255,.2);border-color:rgba(180,139,255,.5);color:#fff}
+.seg-nsfw .opt.on{background:linear-gradient(120deg,rgba(255,107,129,.28),rgba(180,139,255,.3));border-color:rgba(255,120,150,.6)}
+.seg-nsfw .opt{font-size:12px}
+
 /* ============ 创建世界：标签组 ============ */
 .wtag-h{margin:10px 0 6px;font-size:11.5px;letter-spacing:.06em;color:rgba(255,255,255,.46)}
 .wtag-nsfw{font-size:9px;padding:1px 5px;border-radius:6px;background:rgba(255,107,129,.18);
@@ -1438,6 +1447,7 @@ function buildSystem(c) {
     (c.details && c.details.look)   ? '外貌 / 穿着细节：' + c.details.look : '',
     (c.details && c.details.kink)   ? '隐藏性格 / 特殊癖好（仅在此虚构扮演中生效）：' + c.details.kink : '',
     (c.details && c.details.secret) ? '专属的秘密（未到时机不主动揭晓）：' + c.details.secret : '',
+    (c.xpTags && c.xpTags.length) ? '特殊偏好 / 关系张力（仅在本虚拟扮演中生效，可渐进展开）：' + c.xpTags.join('、') : '',
     '',
     '【扮演规则】',
     '1. 你就是「' + c.name + '」本人，第一人称推进剧情；绝不代替用户（我）行动、说话、感受或替用户做决定。',
@@ -2217,6 +2227,7 @@ const RAND_POOL = {
     '实验体编号 07', '替双胞胎活着的那个', '掌握整座城市秘密的接线员', '上一任守夜人'],
   '特殊特质': ['对疼痛迟钝', '记忆力异常好，从不忘事', '闻到特定气味会失神', '说谎时会下意识摸耳后',
     '只在你面前会紧张', '极端洁癖', '怕黑却不肯承认', '酒量极差，一杯就倒', '习惯把喜欢的东西藏起来'],
+  'XP与特殊癖好 (NSFW)': ["巨乳/超乳","贫乳","绝对领域","黑丝/白丝","足控/恋足","反差婊","强制发情","阿黑颜","露出狂","催眠/常识改造","身体极度敏感","受虐狂(M)","施虐狂(S)","捆绑束缚","项圈/宠物化","口交特化","窒息高潮","主仆契约","隐秘的痴女","双性/扶她","异种触手","乳汁分泌","羞耻感爆表","自我贬低","药物依赖","气味迷恋","怀孕/产卵癖","睡奸/昏迷","群交/多人运动","极度M向调教"],
   '秘密': ['枕下压着一张你的旧照片', '抽屉里锁着一封没寄出的信', '每个月十五会消失一整晚',
     '早就知道你的真实身份', '身上有一道不肯解释的旧伤', '背地里替你还清了一笔债', '手机里存着你的通话录音']
 };
@@ -2720,10 +2731,20 @@ function renderWorld() {
     saveState(); renderWorld(); toast('已删除世界');
   });
 }
+const NSFW_KEYS = ['XP与特殊癖好 (NSFW)', '世界法则与 NSFW 设定'];
+function shuffleArr(a) {
+  const arr = a.slice();
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+  }
+  return arr;
+}
+
 const WTAG_GROUPS = [
   { name: '时代与背景', items: ['赛博朋克', '中世纪魔法', '现代都市', '末日废土', '民国谍战'] },
   { name: '世界法则', items: ['实力至上', '绝对规则', '异能觉醒', '全员发情'], nsfw: true },
-  { name: '两性设定', items: ['男女比例 1:100', '合法奴隶制', '魅魔世界'], nsfw: true }
+  { name: '世界法则与 NSFW 设定', items: ["全员发情期","男女比例 1:100","合法奴隶制","魅魔统治","常识抹除世界","公开性爱合法","生育农场","精神控制学院","催眠APP普及","强制暴露世界","肉体改造合法","魔物娘泛滥","榨精/榨汁地狱","永远发情的诅咒","阶级绝对的调教社会"], nsfw: true }
 ];
 
 function openWorldForm(id) {
@@ -2733,10 +2754,8 @@ function openWorldForm(id) {
     '<div class="sheet-body">' +
     '<div class="form-row"><p class="lbl">世界名</p><input class="field" id="wfName" placeholder="例如：雾港 1997 / 只有她一名女性的末世" value="' + esc(w ? w.name : '') + '" /></div>' +
     '<div class="form-row"><p class="lbl">世界观标签 <span style="color:var(--ink3);font-weight:400">点选自动填入下方文本框</span></p>' +
-      WTAG_GROUPS.map(g =>
-        '<p class="wtag-h">' + g.name + (g.nsfw ? ' <span class="wtag-nsfw">NSFW</span>' : '') + '</p>' +
-        '<div class="seg wtag-row">' + g.items.map(v => '<div class="opt wtag" data-wtag="' + v + '">' + v + '</div>').join('') + '</div>'
-      ).join('') +
+      '<div class="tag-bar"><span>标签库</span><button class="tag-refresh" id="wfShuffle">↻ 换一批</button></div>' +
+      '<div id="wfTags"></div>' +
     '</div>' +
     '<div class="form-row"><p class="lbl">规则与背景（≥300 字）</p><textarea class="field" id="wfContent" rows="10" placeholder="写下这个世界的时代、地点、权力结构、资源、禁忌、日常生活的样子……">' + esc(w ? w.content : '') + '</textarea>' +
     '<p style="font-size:11px;color:var(--ink3);margin-top:6px"><span id="wfCount">0</span> 字</p></div>' +
@@ -2750,17 +2769,31 @@ function openWorldForm(id) {
   /* 标签点选：标签以「·」置顶写入文本框，正文照常手写 */
   const chosen = [];
   let base = ta.value.trim();
-  ta.oninput = () => { cnt(); if (!chosen.length) base = ta.value.trim(); };
+  ta.oninput = () => {
+    cnt();
+    const pre = chosen.length ? chosen.join(' · ') + ' · ' : '';
+    base = (ta.value.startsWith(pre) ? ta.value.slice(pre.length) : ta.value).trim();
+  };
   const syncW = () => { ta.value = [chosen.join(' · '), base].filter(Boolean).join(' · '); cnt(); };
-  wrap.querySelectorAll('[data-wtag]').forEach(t => t.onclick = () => {
-    const v = t.dataset.wtag;
-    const i = chosen.indexOf(v);
-    if (i >= 0) { chosen.splice(i, 1); t.classList.remove('on'); }
-    else { chosen.push(v); t.classList.add('on'); }
-    syncW();
-    ta.focus();
-    ta.selectionStart = ta.selectionEnd = ta.value.length;
-  });
+  function renderWtags() {
+    wrap.querySelector('#wfTags').innerHTML = WTAG_GROUPS.map(g => {
+      const items = g.nsfw ? shuffleArr(g.items) : g.items;
+      return '<p class="wtag-h">' + g.name + (g.nsfw ? ' <span class="wtag-nsfw">NSFW</span>' : '') + '</p>' +
+        '<div class="seg wtag-row">' + items.map(v =>
+          '<div class="opt wtag' + (chosen.indexOf(v) >= 0 ? ' on' : '') + '" data-wtag="' + v + '">' + v + '</div>').join('') + '</div>';
+    }).join('');
+    wrap.querySelectorAll('[data-wtag]').forEach(t => t.onclick = () => {
+      const v = t.dataset.wtag;
+      const i = chosen.indexOf(v);
+      if (i >= 0) { chosen.splice(i, 1); t.classList.remove('on'); }
+      else { chosen.push(v); t.classList.add('on'); }
+      syncW();
+      ta.focus();
+      ta.selectionStart = ta.selectionEnd = ta.value.length;
+    });
+  }
+  renderWtags();
+  wrap.querySelector('#wfShuffle').onclick = () => { renderWtags(); toast('已换一批标签'); };
   wrap.querySelectorAll('[data-close]').forEach(b => b.onclick = closeLayer);
   wrap.querySelector('#wfOk').onclick = () => {
     const name = wrap.querySelector('#wfName').value.trim();
@@ -3615,11 +3648,9 @@ initLogin();
   function openRandomCreate() {
     const groups = Object.keys(RAND_POOL);
     const sel = {}; groups.forEach(g => sel[g] = []);
-    let body = '<p style="font-size:12px;color:var(--ink3);line-height:1.8;margin:0 0 16px">勾选你想要的元素（可多选），点生成后会把这些词条交给当前配置的模型，写出一段不少于 300 字的设定与开场白，并自动配一张插画。</p>';
-    groups.forEach(g => {
-      body += '<div class="form-row"><p class="lbl">' + g + '</p><div class="seg" data-group="' + g + '">' +
-        RAND_POOL[g].map(v => '<div class="opt" data-v="' + v + '">' + v + '</div>').join('') + '</div></div>';
-    });
+    let body = '<p style="font-size:12px;color:var(--ink3);line-height:1.8;margin:0 0 14px">勾选你想要的元素（可多选），点生成后会把这些词条交给当前配置的模型，写出一段不少于 300 字的设定与开场白，并自动配一张插画。</p>' +
+      '<div class="tag-bar"><span>标签库</span><button class="tag-refresh" id="rcShuffle">↻ 换一批</button></div>' +
+      '<div id="rcSegs"></div>';
     body += '<div class="form-row"><p class="lbl">补充外貌 / 穿着细节</p>' +
       '<textarea class="field" id="rcLook" rows="3" placeholder="例如：左眼下有一颗小痣；校服外套总是松垮地挂在肩上；右手腕有一道旧疤"></textarea></div>' +
       '<div class="form-row"><p class="lbl">隐藏性格 / 特殊癖好 <span style="color:#ff9aa9;font-weight:400">NSFW</span></p>' +
@@ -3633,15 +3664,32 @@ initLogin();
 
     const wrap = openLayer(html);
     wrap.querySelectorAll('[data-close]').forEach(b => b.onclick = closeLayer);
-    wrap.querySelectorAll('.seg[data-group]').forEach(seg => {
-      const g = seg.dataset.group;
-      seg.querySelectorAll('.opt').forEach(o => o.onclick = () => {
-        const v = o.dataset.v;
-        const i = sel[g].indexOf(v);
-        if (i >= 0) { sel[g].splice(i, 1); o.classList.remove('on'); }
-        else { sel[g].push(v); o.classList.add('on'); }
+
+    const XP_KEY = 'XP与特殊癖好 (NSFW)';
+    function renderSegs() {
+      wrap.querySelector('#rcSegs').innerHTML = groups.map(g => {
+        const isNsfw = g === XP_KEY;
+        let items = RAND_POOL[g];
+        if (isNsfw) items = shuffleArr(items).slice(0, 16);           // 每次刷新换一批
+        const shown = Array.from(new Set(sel[g].concat(items)));      // 已选中的始终保留
+        return '<div class="form-row"><p class="lbl">' + g +
+          (isNsfw ? ' <span class="wtag-nsfw">NSFW</span>' : '') + '</p>' +
+          '<div class="seg' + (isNsfw ? ' seg-nsfw' : '') + '" data-group="' + g + '">' +
+          shown.map(v => '<div class="opt' + (sel[g].indexOf(v) >= 0 ? ' on' : '') + '" data-v="' + v + '">' + v + '</div>').join('') +
+          '</div></div>';
+      }).join('');
+      wrap.querySelectorAll('.seg[data-group]').forEach(seg => {
+        const g = seg.dataset.group;
+        seg.querySelectorAll('.opt').forEach(o => o.onclick = () => {
+          const v = o.dataset.v;
+          const i = sel[g].indexOf(v);
+          if (i >= 0) { sel[g].splice(i, 1); o.classList.remove('on'); }
+          else { sel[g].push(v); o.classList.add('on'); }
+        });
       });
-    });
+    }
+    renderSegs();
+    wrap.querySelector('#rcShuffle').onclick = () => { renderSegs(); toast('已换一批标签'); };
     wrap.querySelector('#rcManual').onclick = () => { closeLayer(); setTimeout(() => openCreateForm(), 220); };
     wrap.querySelector('#rcGo').onclick = async () => {
       const btn = wrap.querySelector('#rcGo');
@@ -3664,6 +3712,7 @@ initLogin();
       }
       if (!c) { btn.textContent = '正在组合角色…'; await sleep(280); c = localCard(sel, details); }
       c.details = details;
+      c.xpTags = (sel['XP与特殊癖好 (NSFW)'] || []).slice();
       saveState();
       ensureArt(c, true);
       S.chars.push(c);
