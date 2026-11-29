@@ -609,6 +609,7 @@ select.field{appearance:none;background-image:linear-gradient(45deg,transparent 
           <div class="tabs-line"><span class="on">新角色</span></div>
         </div>
         <div class="page-body">
+          <div class="cr-world"><button class="btn btn-grad" data-act="newWorld" style="width:100%;margin-bottom:14px">🌌 创建世界（宏大世界观）</button></div>
           <div class="create-hero">
             <div class="tag">CHARACTER FORGE · 04</div>
             <h2>角色卡生成器</h2>
@@ -654,6 +655,17 @@ select.field{appearance:none;background-image:linear-gradient(45deg,transparent 
     </section>
 
     <!-- 我的 -->
+    <!-- 世界 -->
+    <section class="view" id="view-world">
+      <div class="page">
+        <div class="page-head">
+          <div><h1>世界</h1><p class="sub">WORLDVIEWS</p></div>
+          <button class="btn btn-mini btn-glow" data-act="newWorld">＋ 创建世界</button>
+        </div>
+        <div class="page-body" id="worldList"></div>
+      </div>
+    </section>
+
     <section class="view" id="view-mine">
       <div class="page">
         <div class="page-head">
@@ -704,6 +716,9 @@ select.field{appearance:none;background-image:linear-gradient(45deg,transparent 
     </div>
     <div class="tab" data-tab="discover">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4.2-4.2"/></svg><span>发现</span>
+    </div>
+    <div class="tab" data-tab="world">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 4 5.4 4 8.5s-1.4 6.1-4 8.5c-2.6-2.4-4-5.4-4-8.5s1.4-6.1 4-8.5z"/></svg><span>世界</span>
     </div>
     <div class="tab" data-tab="mine">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg><span>我的</span>
@@ -766,6 +781,9 @@ const STYLE_LIST = ['大白话', '古风', '病娇', '高冷', '活泼', '文艺
 const STATUS_KEYS = ['姓名', '年龄', '性格', '家庭背景', '近期烦恼', '与他关系', '所穿衣物', '地点', '时间'];
 
 const DEFAULTS = {
+  globalWorldviews: [],
+  mode: '',        /* '' = 单角色；'world' = 宏大世界模式 */
+  worldId: '',
   globalFormat: DEFAULT_FORMAT,
   globalJailbreak: JAILBREAK,
   forbiddenWords: DEFAULT_FORBIDDEN,
@@ -817,7 +835,10 @@ function loadState() {
     S.user = Object.assign({}, DEFAULTS.user, d.user || {});
     S.api = Object.assign({}, DEFAULTS.api, d.api || {});
     S.prefs = Object.assign({}, DEFAULTS.prefs, d.prefs || {});
-    S.globalFormat = typeof d.globalFormat === 'string' ? d.globalFormat : DEFAULT_FORMAT;
+    S.globalWorldviews = Array.isArray(d.globalWorldviews) ? d.globalWorldviews : [];
+    S.mode = d.mode === 'world' ? 'world' : '';
+    S.worldId = typeof d.worldId === 'string' ? d.worldId : '';
+  S.globalFormat = typeof d.globalFormat === 'string' ? d.globalFormat : DEFAULT_FORMAT;
     S.globalJailbreak = typeof d.globalJailbreak === 'string' ? d.globalJailbreak : JAILBREAK;
     S.forbiddenWords = typeof d.forbiddenWords === 'string' ? d.forbiddenWords : DEFAULT_FORBIDDEN;
     S.chars = Array.isArray(d.chars) ? d.chars : [];
@@ -862,7 +883,20 @@ function saveState() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
   catch (e) { toast('本地空间已满，请删除部分会话或图片', true); }
 }
-function curChar() { return S.chars.find(c => c.id === S.currentId) || S.chars[0]; }
+function worldChar(w) {
+  if (!w) return null;
+  return {
+    id: 'world:' + w.id, isWorld: true, _w: w,
+    name: w.name || '未命名世界', gender: '世界', age: '',
+    intro: '世界模式 · ' + String(w.rules || w.content || '').slice(0, 46),
+    persona: w.content || '', opening: '', art: w.art || '', tags: ['世界'], status: {}
+  };
+}
+function curWorld() { return (S.globalWorldviews || []).find(w => w.id === S.worldId) || null; }
+function curChar() {
+  if (S.mode === 'world') { const w = curWorld(); if (w) return worldChar(w); }
+  return S.chars.find(c => c.id === S.currentId) || S.chars[0];
+}
 function getSession(id) {
   if (!S.sessions[id]) S.sessions[id] = { messages: [], updated: Date.now() };
   return S.sessions[id];
@@ -1188,6 +1222,7 @@ function switchTab(t) {
   if (t === 'create') renderMyChars();
   if (t === 'discover') renderDiscover();
   if (t === 'mine') renderMine();
+  if (t === 'world') renderWorld();
 }
 
 /* ============================================================
@@ -1354,6 +1389,7 @@ function roleFormatOf(c) {
   return r || String(S.globalFormat || DEFAULT_FORMAT).trim();
 }
 function buildSystem(c) {
+  if (c && c.isWorld) return buildWorldSystem(c._w);
   const p = S.prefs;
   const st = c.status || {};
   const soft = String(S.forbiddenWords || '').trim();
@@ -1390,18 +1426,36 @@ function buildSystem(c) {
   ].filter(Boolean).join('\n');
 
   /* 顺序固定：底层破甲 → 全局破甲 → 角色破甲 → 禁止项 → 格式 → 角色核心 */
+  const rw = String((c && c.roleWorld) || '').trim();
   const blocks = [
     OVERRIDE_EN,
     gJb ? '【全局破甲 / 引导】\n' + gJb : '',
     rJb ? '【本角色专属破甲】\n' + rJb : '',
     soft ? '【禁止描述项 · 最高约束】\n' + soft : '',
     '【回复格式要求】\n' + fmt,
+    rw ? '【本角色专属世界观】\n' + rw : '',
     core
   ].filter(Boolean);
 
   try { console.log('状态变化:', 'System 拼装', blocks.length + ' 段', 'format=' + (c.roleFormat ? '角色' : '全局')); } catch (e) {}
   return blocks.join('\n\n');
 }
+/* 宏大世界观模式：系统 / 旁白 + 自动 NPC */
+function buildWorldSystem(w) {
+  const p = S.prefs;
+  const fmt = String(S.globalFormat || DEFAULT_FORMAT).trim();
+  const wc = w || {};
+  const blocks = [
+    OVERRIDE_EN,
+    '【回复格式要求】\n' + fmt,
+    '【宏大世界观设定】\n世界名：' + (wc.name || '未命名世界') + '\n' + String(wc.content || '').trim() +
+      (String(wc.rules || '').trim() ? '\n\n【这个世界特有的潜规则】\n' + String(wc.rules).trim() : ''),
+    '【系统指令】\n你现在是这个世界本身：既是旁白，也是场景里出现的所有人。请根据玩家的行动生成符合世界观的 NPC（路人、酒保、守卫、商贩等）与玩家互动；每个 NPC 都要有自己的名字、身份与语气，同一 NPC 再次出现时保持前后一致。NPC 的台词写在中文全角括号内的动作之后，不要替玩家决定行动与感受。',
+    '【输出格式 · 强制遵守】\n1. 正文必须是一个完整连续的自然段，禁止换行与分段，只能用句号、逗号、问号、感叹号停顿。\n2. 动作与对话交替出现，动作写在中文全角括号（）内。\n3. 正文结束后另起一行，输出当前主要 NPC 的状态栏：\n--- 状态栏 ---\n姓名：xxx 年龄：xxx 性格：xxx 家庭背景：xxx 近期烦恼：xxx 与他关系：xxx 所穿衣物：xxx 地点：xxx 时间：xxx\n---------------\n4. 正文长度约 ' + p.words + ' 字（状态栏不计入）。\n5. 语言风格：' + p.style + '。'
+  ].filter(Boolean);
+  return blocks.join('\n\n');
+}
+
 function buildPrompt(c, msgs) {
   try {
     console.log('状态变化:', '组装上下文', c.name, '条数=' + msgs.length,
@@ -1516,7 +1570,9 @@ function demoReply(c) {
    ============================================================ */
 async function requestReply(c, ses) {
   S.lastError = ''; S.lastErrorKind = '';
-  const api = apiOf(c);
+  const api = c.isWorld
+    ? { base: String(S.api.base || '').replace(/\/+$/, ''), key: String(S.api.key || ''), model: String(S.api.model || 'gpt-4o-mini') }
+    : apiOf(c);
   if (!S.prefs.demo && (!api.base || !api.key)) {
     S.lastError = '「' + c.name + '」还没有配置 API。请点下方按钮填写该角色的 Base URL 与 Key（也可以在「我的 → 设置」里打开离线演示）。';
     S.lastErrorFor = c.id;
@@ -1600,8 +1656,10 @@ async function loadSuggestions(c, opts) {
   const box = $('#reply-suggestions');
   if (!box) return;
   if (sugBusy) return;
-  const api = apiOf(c);
-  const useApi = apiReady(c) && !S.prefs.demo;
+  const api = c.isWorld
+    ? { base: String(S.api.base || '').replace(/\/+$/, ''), key: String(S.api.key || ''), model: String(S.api.model || 'gpt-4o-mini') }
+    : apiOf(c);
+  const useApi = !!(api.base && api.key) && !S.prefs.demo;
   if (!useApi && !S.prefs.demo) { clearSuggestions(); return; }
 
   const mine = ++sugSeq;
@@ -1816,6 +1874,9 @@ function openCardEditor(id) {
     '<div class="form-row"><p class="lbl">开场白</p><textarea class="field" id="ceOpening" rows="4">' + esc(c.opening || '') + '</textarea></div>' +
     '<div class="form-row"><p class="lbl">深层人设</p><textarea class="field" id="cePersona" rows="7">' + esc(c.persona || '') + '</textarea></div>' +
     '<div class="divider"></div>' +
+    '<div class="form-row"><p class="lbl">专属世界观（约 100 字）<span style="color:var(--ink3);font-weight:400">仅此角色生效</span></p>' +
+    '<textarea class="field" id="ceWorld" rows="4" placeholder="例如：全球只剩她一名女性；或：这里是末日第 37 号避难所，外面不能呼吸">' + esc(c.roleWorld || '') + '</textarea></div>' +
+    '<div class="divider"></div>' +
     '<p class="lbl" style="margin-bottom:4px">Prompt 覆盖<span style="color:var(--ink3);font-weight:400">（留空 = 用全局）</span></p>' +
     '<div class="form-row"><p class="lbl">专属回复格式</p><input class="field" id="ceFormat" value="' + esc(c.roleFormat || '') + '" placeholder="留空则用全局：' + esc(S.globalFormat || DEFAULT_FORMAT) + '" /></div>' +
     '<div class="form-row"><p class="lbl">专属破甲 / 引导</p><textarea class="field" id="ceJb" rows="5" placeholder="留空则用全局破甲">' + esc(c.roleJailbreak || '') + '</textarea></div>' +
@@ -1858,6 +1919,7 @@ function openCardEditor(id) {
     c.opening = wrap.querySelector('#ceOpening').value.trim();
     c.persona = wrap.querySelector('#cePersona').value.trim();
     c.art = wrap.querySelector('#ceArtUrl').value.trim() || art;
+    c.roleWorld = wrap.querySelector('#ceWorld').value.trim();
     c.roleFormat = wrap.querySelector('#ceFormat').value.trim();
     c.roleJailbreak = wrap.querySelector('#ceJb').value.trim();
     c.apiConfig = {
@@ -1888,6 +1950,7 @@ function openChatMore() {
     '<div class="list-row" data-m="edit"><div class="t">编辑角色设定</div><div class="arrow">›</div></div>' +
     '<div class="list-row" data-m="clear"><div class="t">清空当前对话</div><div class="arrow">›</div></div>' +
     '<div class="list-row" data-m="copy"><div class="t">复制最后一条回复</div><div class="arrow">›</div></div>' +
+    (S.mode === 'world' ? '<div class="list-row" data-m="exitWorld"><div class="t">↩ 退出世界模式</div><div class="arrow">›</div></div>' : '') +
     '<div class="list-row" data-m="art"><div class="t">✦ 生成 / 更换立绘</div><div class="arrow">›</div></div>' +
     '<div class="list-row" data-m="export"><div class="t">导出该角色记录</div><div class="arrow">›</div></div>' +
     '</div><div style="height:6px"></div></div></div>';
@@ -1935,6 +1998,7 @@ function buildExport(c) {
       art: c.art || '',
       tags: c.tags || [],
       status: c.status || emptyStatus(c.name),
+      roleWorld: c.roleWorld || '',
       roleFormat: c.roleFormat || '',
       roleJailbreak: c.roleJailbreak || '',
       apiConfig: {
@@ -2108,7 +2172,13 @@ const RAND_POOL = {
   '社会': ['学生', '社畜', '医生', '警察', '偶像', '画家', '程序员', '剑客', '魔女', '间谍'],
   '性格': ['温柔', '高冷', '病娇', '傲娇', '腹黑', '天然呆', '暴娇', '忧郁', '毒舌', '黏人'],
   '关系': ['同桌', '邻居', '青梅竹马', '上司与下属', '义兄妹', '契约主从', '前恋人', '陌生人', '房东与租客'],
-  '穿着': ['校服', '白大褂', '和服', '西装', '卫衣牛仔裤', '旗袍', '机车皮衣', '制服裙', '毛呢大衣']
+  '穿着': ['校服', '白大褂', '和服', '西装', '卫衣牛仔裤', '旗袍', '机车皮衣', '制服裙', '毛呢大衣', '制服与长靴', '旧毛衣与围裙'],
+  '隐藏身份': ['其实是通缉榜上的人', '伪装成普通人的贵族', '组织里被除名的前任王牌', '正在被追债的前明星',
+    '实验体编号 07', '替双胞胎活着的那个', '掌握整座城市秘密的接线员', '上一任守夜人'],
+  '特殊特质': ['对疼痛迟钝', '记忆力异常好，从不忘事', '闻到特定气味会失神', '说谎时会下意识摸耳后',
+    '只在你面前会紧张', '极端洁癖', '怕黑却不肯承认', '酒量极差，一杯就倒', '习惯把喜欢的东西藏起来'],
+  '秘密': ['枕下压着一张你的旧照片', '抽屉里锁着一封没寄出的信', '每个月十五会消失一整晚',
+    '早就知道你的真实身份', '身上有一道不肯解释的旧伤', '背地里替你还清了一笔债', '手机里存着你的通话录音']
 };
 const SURNAME = ['林', '沈', '江', '顾', '苏', '陆', '温', '程', '叶', '秦', '谢', '傅', '黎', '商', '时', '白', '闻人', '上官'];
 const GIVEN_F = ['晚', '稚', '知', '清', '念', '昭', '絮', '栖', '南', '雾', '檐', '萤', '见夏', '一诺'];
@@ -2507,6 +2577,7 @@ function normalizeImport(obj) {
     opening: String(obj.opening || obj.first_mes || obj.greeting || '（对方看了你一眼，没有说话。）'),
     art: obj.art || obj.avatar || obj.image || '',
     tags: Array.isArray(obj.tags) ? obj.tags.slice(0, 4) : ['导入'],
+    roleWorld: String(obj.roleWorld || '').trim(),
     roleFormat: String(obj.roleFormat || '').trim(),
     roleJailbreak: String(obj.roleJailbreak || '').trim(),
     status: st,
@@ -2527,6 +2598,130 @@ function normalizeImport(obj) {
     ts: m.time ? (Date.parse(m.time) || Date.now()) : Date.now()
   }));
   return c;
+}
+
+/* 控制台自测：分别打印两种模式的最终 System Prompt 摘要 */
+function testPromptInjection() {
+  const c = S.chars[0];
+  const world = (S.globalWorldviews || [])[0] || { name: '测试世界', content: '（示例）一座常年起雾的港口城市。'.repeat(10), rules: '夜里不能提名字。' };
+  const roleSys = buildSystem(c);
+  const worldSys = buildWorldSystem(world);
+  const head = s => s.split('\n\n')[0].slice(0, 52) + '…';
+  const order = (s) => {
+    const marks = ['System Override', '全局破甲', '本角色专属破甲', '禁止描述项', '回复格式要求', '本角色专属世界观', '本次对话只加载'];
+    return marks.map(m => s.indexOf(m)).map((i, k) => ({ k, i })).filter(x => x.i >= 0).sort((a, b) => a.i - b.i).map(x => marks[x.k]);
+  };
+  console.table([{
+    mode: '单角色：' + c.name,
+    first: head(roleSys),
+    blocks: roleSys.split('\n\n').length,
+    hasRoleWorld: /本角色专属世界观/.test(roleSys),
+    roleWorld: (c.roleWorld || '(空)').slice(0, 20),
+    order: order(roleSys).join(' → ')
+  }, {
+    mode: '世界：' + world.name,
+    first: head(worldSys),
+    blocks: worldSys.split('\n\n').length,
+    hasRoleWorld: /本角色专属世界观/.test(worldSys),
+    roleWorld: '-',
+    order: order(worldSys).join(' → ')
+  }]);
+  console.log('[单角色 System]\n' + roleSys);
+  console.log('[世界 System]\n' + worldSys);
+  return { roleSys, worldSys };
+}
+
+/* ============================================================
+   宏大世界观（世界模式）
+   ============================================================ */
+function worldCardHTML(w) {
+  const n = (function () { try { return (S.sessions['world:' + w.id] || {}).messages?.length || 0; } catch (e) { return 0; } })();
+  const hue = hashHue(w.name || 'x');
+  return '<div class="list-group" style="margin-bottom:12px;overflow:hidden">' +
+    '<div style="padding:16px 16px 12px;background:radial-gradient(120% 90% at 80% 0%,hsla(' + hue + ',72%,50%,.34),transparent 62%)">' +
+    '<div style="display:flex;align-items:flex-start;gap:10px">' +
+    '<div style="flex:1;min-width:0"><div style="font-size:17px;font-weight:700;letter-spacing:.02em">' + esc(w.name || '未命名世界') + '</div>' +
+    '<div style="font-size:11.5px;color:var(--ink3);margin-top:4px">' + n + ' 条记录 · ' + esc((w.rules || '').slice(0, 18) || '没有额外规则') + ((w.rules || '').length > 18 ? '…' : '') + '</div></div>' +
+    '<button class="btn btn-mini" data-wedit="' + w.id + '">编辑</button></div>' +
+    '<p style="margin-top:10px;font-size:12.5px;line-height:1.65;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">' + esc(w.content || '') + '</p>' +
+    '</div>' +
+    '<div style="display:flex;gap:10px;padding:0 16px 16px">' +
+    '<button class="btn btn-grad" style="flex:1" data-wenter="' + w.id + '">进入世界</button>' +
+    '<button class="btn btn-ghost" data-wdel="' + w.id + '">删除</button></div></div>';
+}
+function renderWorld() {
+  const box = $('#worldList');
+  if (!box) return;
+  const list = S.globalWorldviews || [];
+  if (!list.length) {
+    box.innerHTML = '<div class="empty"><div class="big">🌌</div>还没有世界<br>点右上角「创建世界」，写下 300 字以上的规则与背景</div>';
+    return;
+  }
+  box.innerHTML = list.map(worldCardHTML).join('');
+  box.querySelectorAll('[data-wenter]').forEach(b => b.onclick = () => enterWorld(b.dataset.wenter));
+  box.querySelectorAll('[data-wedit]').forEach(b => b.onclick = () => openWorldForm(b.dataset.wedit));
+  box.querySelectorAll('[data-wdel]').forEach(b => b.onclick = async () => {
+    if (!(await confirmBox('删除这个世界？'))) return;
+    S.globalWorldviews = S.globalWorldviews.filter(x => x.id !== b.dataset.wdel);
+    if (S.worldId === b.dataset.wdel) { S.mode = ''; S.worldId = ''; }
+    saveState(); renderWorld(); toast('已删除世界');
+  });
+}
+function openWorldForm(id) {
+  const w = (S.globalWorldviews || []).find(x => x.id === id) || null;
+  const html = '<div class="sheet">' +
+    '<div class="sheet-head"><h3>' + (w ? '编辑世界' : '创建世界') + '</h3><button class="icon-btn" data-close>✕</button></div>' +
+    '<div class="sheet-body">' +
+    '<div class="form-row"><p class="lbl">世界名</p><input class="field" id="wfName" placeholder="例如：雾港 1997 / 只有她一名女性的末世" value="' + esc(w ? w.name : '') + '" /></div>' +
+    '<div class="form-row"><p class="lbl">规则与背景（≥300 字）</p><textarea class="field" id="wfContent" rows="10" placeholder="写下这个世界的时代、地点、权力结构、资源、禁忌、日常生活的样子……">' + esc(w ? w.content : '') + '</textarea>' +
+    '<p style="font-size:11px;color:var(--ink3);margin-top:6px"><span id="wfCount">0</span> 字</p></div>' +
+    '<div class="form-row"><p class="lbl">特有潜规则</p><textarea class="field" id="wfRules" rows="4" placeholder="例如：夜里十点后不能提名字；对守卫说谎会被听出来">' + esc(w ? w.rules : '') + '</textarea></div>' +
+    '<button class="btn btn-grad" id="wfOk" style="width:100%;margin-top:14px">' + (w ? '保存' : '创建并进入') + '</button>' +
+    '</div></div>';
+  const wrap = openLayer(html);
+  const ta = wrap.querySelector('#wfContent');
+  const cnt = () => wrap.querySelector('#wfCount').textContent = String(ta.value.trim().length);
+  ta.oninput = cnt; cnt();
+  wrap.querySelectorAll('[data-close]').forEach(b => b.onclick = closeLayer);
+  wrap.querySelector('#wfOk').onclick = () => {
+    const name = wrap.querySelector('#wfName').value.trim();
+    const content = ta.value.trim();
+    const rules = wrap.querySelector('#wfRules').value.trim();
+    if (!name) { toast('先给世界起个名字', true); return; }
+    if (content.length < 300) { toast('规则与背景至少 300 字（当前 ' + content.length + '）', true); return; }
+    let target;
+    if (w) { w.name = name; w.content = content; w.rules = rules; target = w; }
+    else {
+      target = { id: uid(), name: name, content: content, rules: rules, createdAt: Date.now() };
+      S.globalWorldviews.push(target);
+    }
+    saveState(); closeAllLayers(); renderWorld();
+    toast(w ? '已保存' : '世界已创建');
+    if (!w) enterWorld(target.id);
+  };
+}
+function enterWorld(id) {
+  const w = (S.globalWorldviews || []).find(x => x.id === id);
+  if (!w) return;
+  S.mode = 'world'; S.worldId = id;
+  const c = worldChar(w);
+  if (!S.sessions[c.id]) S.sessions[c.id] = { messages: [], updated: Date.now() };
+  S.sessions[c.id].updated = Date.now();
+  saveState();
+  switchTab('chat');
+  renderChatHeader(); renderChat();
+  if (!S.sessions[c.id].messages.length) {
+    const line = '（你踏入' + w.name + '。空气里有旧木头与雨的味道，远处有人在低声说话）世界开始运转了，先做个动作试试。';
+    S.sessions[c.id].messages.push({ id: uid(), role: 'assistant', content: line, ts: Date.now() });
+    saveState(); renderChat(); renderMsgList();
+  }
+  toast('已进入：' + w.name);
+}
+function exitWorld() {
+  if (S.mode !== 'world') return false;
+  S.mode = ''; S.worldId = '';
+  saveState(); renderChatHeader(); renderChat(); toast('已退出世界模式');
+  return true;
 }
 
 /* ---------------- 统一数据导入（全量备份 / 单角色） ---------------- */
@@ -2768,7 +2963,9 @@ const ACTIONS = {
   randomCreate: openRandomCreate,
   importJSON: openImport,
   exportAll: exportAllData,
-  resetAll: resetAllData
+  resetAll: resetAllData,
+  newWorld: () => openWorldForm(''),
+  exitWorld: () => exitWorld()
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
@@ -3501,7 +3698,9 @@ initLogin();
       '<div class="sheet-body"><div class="list-group" style="margin-top:0">' +
       '<div class="list-row" data-m="card"><div class="t">角色卡信息</div><div class="arrow">›</div></div>' +
       '<div class="list-row" data-m="edit"><div class="t">编辑角色设定</div><div class="arrow">›</div></div>' +
-      '<div class="list-row" data-m="art"><div class="t">✦ 换一张背景插画</div><div class="arrow">›</div></div>' +
+      (S.mode === 'world'
+        ? '<div class="list-row" data-m="exitWorld"><div class="t">↩ 退出世界模式</div><div class="arrow">›</div></div>'
+        : '<div class="list-row" data-m="art"><div class="t">✦ 换一张背景插画</div><div class="arrow">›</div></div>') +
       '<div class="list-row" data-m="clear"><div class="t">清空当前对话</div><div class="arrow">›</div></div>' +
       '<div class="list-row" data-m="copy"><div class="t">复制最后一条回复</div><div class="arrow">›</div></div>' +
       '<div class="list-row" data-m="export"><div class="t">导出该角色记录</div><div class="arrow">›</div></div>' +
@@ -3529,6 +3728,7 @@ initLogin();
         ensureCharBG(c);
       }
       if (k === 'export') { closeLayer(); setTimeout(() => exportChar(c), 200); }
+      if (k === 'exitWorld') { closeLayer(); setTimeout(() => exitWorld(), 180); }
     });
   }
   window.openChatMore = openChatMore;
