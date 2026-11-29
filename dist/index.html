@@ -1824,6 +1824,7 @@ function openCard() {
     '<div class="card-sec"><h4>操作</h4><div style="display:flex;gap:8px;flex-wrap:wrap">' +
     '<button class="btn btn-mini btn-glow" id="cardResetOpen">重置开场白</button>' +
     '<button class="btn btn-mini btn-glow" id="cardExport">导出角色数据</button>' +
+    '<button class="btn btn-mini btn-glow" id="cardShare">分享角色卡</button>' +
     '<button class="btn btn-mini btn-glow" id="cardClear">清空对话</button>' +
     '<button class="btn btn-mini btn-glow" id="cardDelete" style="color:#ff9aa9;border-color:rgba(255,107,129,.35)">删除角色</button>' +
     '</div></div>' +
@@ -1833,6 +1834,11 @@ function openCard() {
   wrap.querySelectorAll('[data-close]').forEach(b => b.onclick = closeLayer);
   wrap.querySelector('#cardEditBtn').onclick = () => { closeLayer(); setTimeout(() => openCardEditor(c.id), 220); };
   wrap.querySelector('#cardExport').onclick = () => exportChar(c);
+  const shareBtn = wrap.querySelector('#cardShare');
+  if (shareBtn) shareBtn.onclick = () => {
+    if (c.isWorld) { toast('世界模式没有可分享的角色卡', true); return; }
+    exportTavernCard(c);
+  };
   wrap.querySelector('#cardClear').onclick = () => { closeLayer(); setTimeout(clearChat, 240); };
   wrap.querySelector('#cardResetOpen').onclick = async () => {
     const ses = getSession(c.id);
@@ -2021,7 +2027,7 @@ function exportChar(c) {
   const safe = String(c.name).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 20) || 'character';
   const d = new Date();
   const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
-  download(JSON.stringify(data, null, 2), 'Master_Character_' + safe + '.json');
+  download(JSON.stringify(data, null, 2), 'Master_Data_角色_' + safe + '_' + dateStamp() + '.json');
   toast('已导出「' + c.name + '」和 ' + data.messages.length + ' 条记录');
   return data;
 }
@@ -2563,7 +2569,13 @@ function normalizeImport(obj) {
     if (!msgs.length && Array.isArray(obj.character.messages)) msgs = obj.character.messages;
     obj = obj.character;
   }
-  if (obj.data && (obj.data.name || obj.data.first_mes)) obj = obj.data;
+  let isTavern = obj.spec === 'chara_card_v2' || obj.spec === 'chara_card_v3' ||
+    !!(obj.data && (obj.data.first_mes || obj.data.description));
+  if (obj.data && (obj.data.name || obj.data.first_mes)) {
+    isTavern = isTavern || true;
+    obj = obj.data;
+  }
+  if (Array.isArray(obj.alternate_greetings)) isTavern = true;
   const name = obj.name || obj.char_name || obj.character_name || obj.title;
   if (!name) return null;
   let st = obj.status;
@@ -2573,11 +2585,18 @@ function normalizeImport(obj) {
     gender: obj.gender || '未知',
     age: obj.age ? String(obj.age) : '',
     intro: String(obj.intro || obj.description || obj.desc || '').slice(0, 200),
-    persona: String(obj.persona || obj.personality || obj.description || '').slice(0, 4000),
+    persona: String(
+      isTavern
+        ? [obj.description, obj.personality].filter(Boolean).join('\n\n')
+        : (obj.persona || obj.personality || obj.description || '')
+    ).slice(0, 4000),
     opening: String(obj.opening || obj.first_mes || obj.greeting || '（对方看了你一眼，没有说话。）'),
     art: obj.art || obj.avatar || obj.image || '',
     tags: Array.isArray(obj.tags) ? obj.tags.slice(0, 4) : ['导入'],
-    roleWorld: String(obj.roleWorld || '').trim(),
+    roleWorld: String(obj.roleWorld || '').trim() ||
+      (isTavern || obj.first_mes || obj.character_book
+        ? '（导入自酒馆角色卡）这是一个以「' + String(name).slice(0, 20) + '」为中心的现代都市小世界，人物关系与社会规则按人设自然展开。'
+        : ''),
     roleFormat: String(obj.roleFormat || '').trim(),
     roleJailbreak: String(obj.roleJailbreak || '').trim(),
     status: st,
@@ -2724,7 +2743,113 @@ function exitWorld() {
   return true;
 }
 
-/* ---------------- 统一数据导入（全量备份 / 单角色） ---------------- */
+/* ============================================================
+   统一导出入口
+   scope='all' 全量备份 / scope='char' 单角色 / scope='tavern' 酒馆 V2 角色卡
+
+   [打包 APK 时的说明]
+   当前实现用 Blob + <a download>，在浏览器 / WebView 里由系统下载管理器落盘。
+   若后续需要「自动建 Master_Data 文件夹并写入手机存储」，需安装插件：
+     npm i @capacitor/filesystem
+   并在 AndroidManifest.xml 申请权限：
+     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+       android:maxSdkVersion="28" />（Android 10+ 走 MediaStore / Scoped Storage）
+   然后替换 download() 的实现为：
+     await Filesystem.writeFile({
+       path: 'Master_Data/' + fileName,
+       data: base64,
+       directory: Directory.Documents,   // 或 ExternalStorage
+       recursive: true                  // 自动创建目录
+     });
+   ============================================================ */
+function exportData(scope, target) {
+  if (scope === 'char') { exportChar(target || curChar()); return; }
+  if (scope === 'tavern') { exportTavernCard(target || curChar()); return; }
+  exportAllData();
+}
+
+/* ---------------- 酒馆（SillyTavern V2）角色卡 ---------------- */
+function toTavernV2(c) {
+  const st = c.status || {};
+  const persona = String(c.persona || '').trim();
+  return {
+    spec: 'chara_card_v2',
+    spec_version: '2.0',
+    data: {
+      name: c.name || '未命名',
+      description: [c.intro || '', persona].filter(Boolean).join('\n\n'),
+      personality: st['性格'] || c.traits || '',
+      scenario: c.roleWorld || ('与「' + (c.name || '') + '」的日常相处。'),
+      first_mes: c.opening || '（对方看了你一眼，没有说话。）',
+      mes_example: '',
+      creator_notes: '由 master 导出 · ' + new Date().toISOString().slice(0, 10),
+      system_prompt: String(S.globalJailbreak || '').slice(0, 1200),
+      post_history_instructions: '',
+      alternate_greetings: [],
+      tags: Array.isArray(c.tags) ? c.tags.slice(0, 6) : [],
+      creator: 'master',
+      character_version: '1.0',
+      extensions: {
+        master: {
+          gender: c.gender || '', age: c.age || '', status: st,
+          roleWorld: c.roleWorld || '', roleFormat: c.roleFormat || '', roleJailbreak: c.roleJailbreak || ''
+        }
+      }
+    }
+  };
+}
+function exportTavernCard(c) {
+  if (!c || c.isWorld) { toast('世界模式没有可分享的角色卡', true); return; }
+  const safe = String(c.name || 'character').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 20);
+  const json = JSON.stringify(toTavernV2(c), null, 2);
+  download(json, 'Master_Data_角色卡_' + safe + '_V2.json');
+  toast('已导出酒馆 V2 角色卡');
+}
+
+/* ---------------- 统一数据导入（全量备份 / 单角色 / 酒馆卡） ---------------- */
+const MAX_IMPORT_BYTES = 8 * 1024 * 1024;   /* 8MB：超过直接拒绝，避免 JSON.parse 撑爆内存 */
+
+function importData(text, opts) {
+  const o = opts || {};
+  const str = String(text || '');
+  if (str.length > MAX_IMPORT_BYTES) { toast('文件过大（>8MB），已拒绝导入', true); return false; }
+  let obj;
+  try { obj = JSON.parse(str); } catch (e) { toast('数据格式损坏', true); return false; }
+  if (!obj || typeof obj !== 'object') { toast('数据格式损坏', true); return false; }
+  const isBackup = obj.format === 'master.backup.v1' || (Array.isArray(obj.chars) && Array.isArray(obj.sessions));
+  if (isBackup) {
+    try {
+      if (o.overwrite === true) {
+        S.chars = []; S.sessions = {}; S.messages = [];
+        mergeBackup(obj);
+        const first = S.chars[0];
+        if (first) { S.currentId = first.id; ensureSession(first); }
+        saveState(); switchTab('chat');
+        toast('已覆盖本地数据（' + S.chars.length + ' 个角色）');
+      } else {
+        mergeBackup(obj);
+      }
+      return true;
+    } catch (e) { toast('数据格式损坏', true); return false; }
+  }
+  /* 单角色 / 酒馆卡：追加 */
+  const c = normalizeImport(obj);
+  if (!c) { toast('数据格式损坏', true); return false; }
+  addCharToLibrary(c);
+  toast('已导入角色：' + c.name);
+  return true;
+}
+
+/* 追问式覆盖确认（不阻塞主流程） */
+function importDataFlow(text) {
+  const str = String(text || '');
+  if (str.length > MAX_IMPORT_BYTES) { toast('文件过大（>8MB），已拒绝导入', true); return; }
+  let obj; try { obj = JSON.parse(str); } catch (e) { toast('数据格式损坏', true); return; }
+  const isBackup = obj && (obj.format === 'master.backup.v1' || (Array.isArray(obj.chars) && Array.isArray(obj.sessions)));
+  if (!isBackup) { importData(str); return; }
+  confirmBox('检测到全量备份', '选「覆盖」清空本地后导入，选「合并」保留本地并补充。', '覆盖')
+    .then(ok => { if (ok) importData(str, { overwrite: true }); else importData(str, { overwrite: false }); });
+}
 function mergeBackup(obj) {
   let added = 0, updated = 0;
   (obj.chars || []).forEach(ch => {
@@ -2772,7 +2897,7 @@ function importAnyData(text) {
 }
 
 function triggerImport() {
-  jsonCb = txt => importAnyData(txt);
+  jsonCb = txt => { try { importDataFlow(txt); } catch (e) { toast('数据格式损坏', true); } };
   const pick = $('#jsonPicker');
   if (pick) { pick.value = ''; pick.click(); }
 }
@@ -2928,6 +3053,10 @@ function dateStamp() {
   const d = new Date();
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
+function dateTimeStamp() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return dateStamp() + '_' + p(d.getHours()) + p(d.getMinutes());
+}
 function exportAllData() {
   const payload = {
     format: 'master.backup.v1',
@@ -2942,7 +3071,7 @@ function exportAllData() {
     chars: S.chars,
     sessions: S.sessions
   };
-  download(JSON.stringify(payload, null, 2), 'Master_Backup_All_' + dateStamp() + '.json');
+  download(JSON.stringify(payload, null, 2), 'Master_Data_全部备份_' + dateTimeStamp() + '.json');
   toast('已导出全部数据 · ' + S.chars.length + ' 个角色');
 }
 async function resetAllData() {
@@ -2978,6 +3107,7 @@ $('#jsonPicker').addEventListener('change', e => {
   const f = e.target.files && e.target.files[0];
   e.target.value = '';
   if (!f) return;
+  if (f.size > MAX_IMPORT_BYTES) { toast('文件过大（' + (f.size / 1048576).toFixed(1) + 'MB > 8MB），已拒绝导入', true); return; }
   const rd = new FileReader();
   rd.onload = () => { if (jsonCb) jsonCb(String(rd.result)); };
   rd.onerror = () => toast('数据格式损坏', true);
