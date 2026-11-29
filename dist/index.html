@@ -802,9 +802,33 @@ function loadState() {
   if (!S.currentId || !S.chars.some(c => c.id === S.currentId)) S.currentId = S.chars[0].id;
   S.chars.forEach(c => { if (!c.status) c.status = emptyStatus(c.name); c.tags = c.tags || []; });
   S.artMap = S.artMap || {};
+  /* 关键修复：任何一次冷启动/刷新都不允许继承「生成中」 */
+  S.busy = false; S.busySince = 0;
+  S.lastError = ''; S.lastErrorFor = ''; S.lastErrorKind = '';
   PRESETS.forEach(p => { if (S.artMap[p.id]) p.art = S.artMap[p.id]; });
   if (!S.sessions[S.currentId]) S.sessions[S.currentId] = { messages: [], updated: Date.now() };
 }
+/* ---------------- 运行状态（唯一入口，防止假死） ---------------- */
+function setBusy(v, why) {
+  S.busy = !!v;
+  S.busySince = v ? Date.now() : 0;
+  try { console.log('状态变化:', v ? '生成中' : '空闲', why || ''); } catch (e) {}
+}
+
+/* ---------------- 每个角色独立 API ---------------- */
+function apiOf(c) {
+  const a = (c && c.apiConfig) || {};
+  return {
+    base: String(a.baseUrl || '').trim().replace(/\/+$/, ''),
+    key: String(a.apiKey || '').trim(),
+    model: String(a.model || '').trim()
+  };
+}
+function apiReady(c) { const a = apiOf(c); return !!(a.base && a.key); }
+function defaultApiConfig() {
+  return { baseUrl: S.api.base || '', apiKey: S.api.key || '', model: S.api.model || 'gpt-4o-mini' };
+}
+
 function saveState() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); }
   catch (e) { toast('本地空间已满，请删除部分会话或图片', true); }
@@ -1130,7 +1154,7 @@ function switchTab(t) {
   activeTab = t;
   $$('#tabbar .tab').forEach(el => el.classList.toggle('on', el.dataset.tab === t));
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + t));
-  if (t === 'chat') { renderChatHeader(); renderChat(); }
+  if (t === 'chat') { setBusy(false, 'switch-chat'); renderChatHeader(); renderChat(); }
   if (t === 'msgs') renderMsgList();
   if (t === 'create') renderMyChars();
   if (t === 'discover') renderDiscover();
@@ -1185,6 +1209,7 @@ function statusNode(st) {
    聊天渲染
    ============================================================ */
 function ensureSession(c) {
+  if (!c.apiConfig) c.apiConfig = defaultApiConfig();
   const s = getSession(c.id);
   if (!s.messages.length && c.opening) {
     s.messages.push({ id: uid(), role: 'assistant', content: c.opening, ts: Date.now() });
@@ -1223,6 +1248,7 @@ function renderChat() {
   const sc = $('#chatScroll');
   sc.innerHTML = '';
   s.messages.forEach((m, i) => sc.appendChild(msgNode(m, i, s)));
+  if (S.busy && S.busySince && Date.now() - S.busySince > 150000) setBusy(false, 'watchdog-timeout');
   if (S.busy) {
     const t = document.createElement('div');
     t.className = 'msg ai';
@@ -1233,7 +1259,11 @@ function renderChat() {
     const e = document.createElement('div');
     e.className = 'msg ai';
     e.innerHTML = '<div style="font-size:11.5px;color:#ff9aa9;background:rgba(255,107,129,.10);border:1px solid rgba(255,107,129,.3);padding:9px 12px;border-radius:12px;line-height:1.6;max-width:92%">' +
-      esc(S.lastError) + '<br><button class="btn btn-mini btn-glow" style="margin-top:8px" data-retry="1">重试</button></div>';
+      esc(S.lastError) +
+      '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button class="btn btn-mini btn-glow" data-retry="1">重试</button>' +
+      (S.lastErrorKind === 'config' ? '<button class="btn btn-mini" data-openapi="1">配置该角色 API</button>' : '') +
+      '</div></div>';
     sc.appendChild(e);
   }
   sc.scrollTop = sc.scrollHeight;
@@ -1276,6 +1306,7 @@ function bindChatScroll() {
     if (t.dataset.edit !== undefined) return editMessage(+t.dataset.edit);
     if (t.dataset.rewind !== undefined) return rewindTo(+t.dataset.rewind);
     if (t.dataset.retry !== undefined) return retryLast();
+    if (t.dataset.openapi !== undefined) return openCardEditor(S.currentId);
     if (t.dataset.copy !== undefined) {
       const m = ses.messages[+t.dataset.copy];
       try { await navigator.clipboard.writeText(m.content); toast('已复制'); }
@@ -1320,6 +1351,10 @@ function buildSystem(c) {
   return JAILBREAK + '\n\n' + lines.join('\n');
 }
 function buildPrompt(c, msgs) {
+  try {
+    console.log('状态变化:', '组装上下文', c.name, '条数=' + msgs.length,
+      '角色集合=' + Array.from(new Set(msgs.map(m => m.role))).join('/'));
+  } catch (e) {}
   const arr = [{ role: 'system', content: buildSystem(c) }];
   msgs.slice(-24).forEach(m => {
     if (m.role === 'user' || m.role === 'assistant') arr.push({ role: m.role, content: m.content });
@@ -1356,10 +1391,13 @@ function httpErr(status, text) {
 }
 async function callAPI(messages, opt) {
   opt = opt || {};
-  const base = String(S.api.base || '').trim().replace(/\/+$/, '');
-  if (!base) throw apiError('请先在「设置」里填写 Base URL');
-  const key = String(S.api.key || '').trim();
-  if (!key) throw apiError('请先在「设置」里填写 API Key');
+  const src = opt.api || S.api;
+  const base = String(src.base || src.baseUrl || '').trim().replace(/\/+$/, '');
+  if (!base) throw apiError('请先填写 Base URL');
+  const key = String(src.key || src.apiKey || '').trim();
+  if (!key) throw apiError('请先填写 API Key');
+  const model = String(src.model || '').trim() || 'gpt-4o-mini';
+  try { console.log('状态变化:', '发起请求', base, model, 'messages=' + messages.length); } catch (e) {}
   const ctrl = new AbortController();
   const timeout = opt.timeout || 90000;
   const timer = setTimeout(() => ctrl.abort(), timeout);
@@ -1368,7 +1406,7 @@ async function callAPI(messages, opt) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
       body: JSON.stringify({
-        model: S.api.model || 'gpt-4o-mini',
+        model: model,
         messages: messages,
         temperature: opt.temperature !== undefined ? opt.temperature : 0.95,
         max_tokens: opt.max_tokens || 1600
@@ -1425,16 +1463,26 @@ function demoReply(c) {
    发送 / 重生成 / 编辑 / 回溯
    ============================================================ */
 async function requestReply(c, ses) {
-  S.busy = true; S.lastError = '';
+  S.lastError = ''; S.lastErrorKind = '';
+  const api = apiOf(c);
+  if (!S.prefs.demo && (!api.base || !api.key)) {
+    S.lastError = '「' + c.name + '」还没有配置 API。请点下方按钮填写该角色的 Base URL 与 Key（也可以在「我的 → 设置」里打开离线演示）。';
+    S.lastErrorFor = c.id;
+    S.lastErrorKind = 'config';
+    setBusy(false, 'missing-api-config');
+    renderChat();
+    toast('这个角色还没配置 API', true);
+    return;
+  }
+  setBusy(true, 'request:' + c.name);
   renderChat();
   try {
     let text;
-    const hasKey = !!(S.api.key && String(S.api.key).trim());
-    if (!hasKey || S.prefs.demo) {
+    if (S.prefs.demo) {
       await sleep(600 + Math.random() * 700);
       text = demoReply(c);
     } else {
-      text = await callAPI(buildPrompt(c, ses.messages));
+      text = await callAPI(buildPrompt(c, ses.messages), { api: api });
     }
     const clean = normalizeReply(text);
     ses.messages.push({ id: uid(), role: 'assistant', content: clean, ts: Date.now() });
@@ -1443,9 +1491,11 @@ async function requestReply(c, ses) {
   } catch (e) {
     S.lastError = e.message || '请求失败，请重试';
     S.lastErrorFor = c.id;
+    S.lastErrorKind = 'request';
+    try { console.log('状态变化:', '请求失败', S.lastError); } catch (err) {}
     toast(S.lastError, true);
   } finally {
-    S.busy = false;
+    setBusy(false, 'request-done');   /* 成功、401、超时、跨域都在这里复位 */
     renderChat(); renderMsgList(); renderMine();
   }
 }
@@ -1596,6 +1646,12 @@ function openCardEditor(id) {
     '<div class="form-row"><p class="lbl">对外简介</p><textarea class="field" id="ceIntro" rows="3">' + esc(c.intro || '') + '</textarea></div>' +
     '<div class="form-row"><p class="lbl">开场白</p><textarea class="field" id="ceOpening" rows="4">' + esc(c.opening || '') + '</textarea></div>' +
     '<div class="form-row"><p class="lbl">深层人设</p><textarea class="field" id="cePersona" rows="7">' + esc(c.persona || '') + '</textarea></div>' +
+    '<div class="divider"></div>' +
+    '<p class="lbl" style="margin-bottom:4px">这个角色的 API<span style="color:var(--ink3);font-weight:400">（只对本角色生效，留空则该角色不可用）</span></p>' +
+    '<div class="form-row"><p class="lbl">Base URL</p><input class="field" id="ceApiBase" value="' + esc((c.apiConfig && c.apiConfig.baseUrl) || '') + '" placeholder="https://api.openai.com/v1" /></div>' +
+    '<div class="form-row"><p class="lbl">API Key</p><input class="field" id="ceApiKey" type="password" value="' + esc((c.apiConfig && c.apiConfig.apiKey) || '') + '" placeholder="sk-..." /></div>' +
+    '<div class="form-row"><p class="lbl">模型 Model</p><input class="field" id="ceApiModel" value="' + esc((c.apiConfig && c.apiConfig.model) || '') + '" placeholder="gpt-4o-mini / deepseek-chat" /></div>' +
+    '<div class="form-row"><button class="btn btn-glow" id="ceApiFill" style="width:100%">填入「我的 → 设置」里的默认 API</button></div>' +
     '<div class="divider"></div><p class="lbl">状态栏默认值</p>' + stFields +
     '<div style="height:24px"></div></div>' +
     '<div class="sheet-foot"><button class="btn btn-grad" id="ceSave" style="width:100%;padding:15px">保存角色卡</button></div></div>';
@@ -1608,6 +1664,13 @@ function openCardEditor(id) {
     gender = o.dataset.g;
     wrap.querySelectorAll('#ceGender .opt').forEach(x => x.classList.toggle('on', x === o));
   });
+  wrap.querySelector('#ceApiFill').onclick = () => {
+    const d = defaultApiConfig();
+    wrap.querySelector('#ceApiBase').value = d.baseUrl;
+    wrap.querySelector('#ceApiKey').value = d.apiKey;
+    wrap.querySelector('#ceApiModel').value = d.model;
+    toast('已填入默认 API');
+  };
   wrap.querySelector('#cePick').onclick = () => pickImage(d => {
     art = d;
     wrap.querySelector('#ceArtBox').innerHTML = '<img src="' + d + '" style="width:100%;height:100%;object-fit:cover" />';
@@ -1622,6 +1685,11 @@ function openCardEditor(id) {
     c.opening = wrap.querySelector('#ceOpening').value.trim();
     c.persona = wrap.querySelector('#cePersona').value.trim();
     c.art = wrap.querySelector('#ceArtUrl').value.trim() || art;
+    c.apiConfig = {
+      baseUrl: wrap.querySelector('#ceApiBase').value.trim(),
+      apiKey: wrap.querySelector('#ceApiKey').value.trim(),
+      model: wrap.querySelector('#ceApiModel').value.trim() || 'gpt-4o-mini'
+    };
     c.status = {};
     wrap.querySelectorAll('[data-st]').forEach(inp => { c.status[inp.dataset.st] = inp.value.trim(); });
     const ses = getSession(c.id);
@@ -1691,7 +1759,12 @@ function buildExport(c) {
       opening: c.opening || '',
       art: c.art || '',
       tags: c.tags || [],
-      status: c.status || emptyStatus(c.name)
+      status: c.status || emptyStatus(c.name),
+      apiConfig: {
+        baseUrl: (c.apiConfig && c.apiConfig.baseUrl) || '',
+        apiKey: (c.apiConfig && c.apiConfig.apiKey) || '',
+        model: (c.apiConfig && c.apiConfig.model) || 'gpt-4o-mini'
+      }
     },
     messages: (ses.messages || []).map(m => ({
       role: m.role,
@@ -2082,7 +2155,14 @@ function openPreview(c, opts) {
     switchTab('chat'); renderChatHeader(); renderChat(); renderMsgList(); renderMyChars(); renderMine();
   };
 }
+function ensureApiOn(c) {
+  if (!c.apiConfig || typeof c.apiConfig !== 'object') c.apiConfig = defaultApiConfig();
+  if (!c.apiConfig.baseUrl && !c.apiConfig.apiKey) Object.assign(c.apiConfig, defaultApiConfig());
+  return c;
+}
+
 function addCharToLibrary(c) {
+  ensureApiOn(c);
   const exist = S.chars.find(x => x.id === c.id || (x.name === c.name && x.opening === c.opening));
   if (exist) return exist;
   const copy = Object.assign({}, c, { id: uid(), builtin: false });
@@ -2246,7 +2326,15 @@ function normalizeImport(obj) {
     opening: String(obj.opening || obj.first_mes || obj.greeting || '（对方看了你一眼，没有说话。）'),
     art: obj.art || obj.avatar || obj.image || '',
     tags: Array.isArray(obj.tags) ? obj.tags.slice(0, 4) : ['导入'],
-    status: st
+    status: st,
+    apiConfig: (function () {
+      const a = obj.apiConfig || obj.api || {};
+      return {
+        baseUrl: String(a.baseUrl || a.base || a.url || '').trim(),
+        apiKey: String(a.apiKey || a.key || '').trim(),
+        model: String(a.model || '').trim()
+      };
+    })()
   };
   if (!c.art) c.art = genArt(c);
   c._msgs = msgs.filter(m => m && m.content).map(m => ({
@@ -2274,7 +2362,12 @@ function renderMine() {
   if ($('#stChars')) $('#stChars').textContent = S.chars.length;
   if ($('#stMsgs')) $('#stMsgs').textContent = msgs;
   if ($('#stTokens')) $('#stTokens').textContent = chars > 1000 ? (chars / 1000).toFixed(1) + 'k' : chars;
-  if ($('#apiState')) $('#apiState').textContent = (S.api.key ? (S.api.model || '已配置') : '未配置 · 离线演示模式') + (S.prefs.demo ? ' · 演示中' : '');
+  if ($('#apiState')) {
+    const ready = S.chars.filter(apiReady).length;
+    $('#apiState').textContent = S.prefs.demo
+      ? '离线演示中 · 角色已配 ' + ready + '/' + S.chars.length
+      : (ready ? ready + '/' + S.chars.length + ' 个角色已配 API' : '尚未配置任何角色 API');
+  }
 }
 function openProfileEditor() {
   let art = S.user.avatar || '';
@@ -2311,7 +2404,8 @@ function openSettings() {
   const html = '<div class="sheet"><div class="grip"></div>' +
     '<div class="sheet-head"><h3>设置</h3><button class="close" data-close="1">✕</button></div>' +
     '<div class="sheet-body">' +
-    '<div class="form-row"><p class="lbl">Base URL</p><input class="field" id="setBase" value="' + esc(S.api.base || '') + '" placeholder="https://api.openai.com/v1" /></div>' +
+    '<p style="font-size:11.5px;color:var(--ink3);line-height:1.7;margin-bottom:12px">这里是<strong>默认 API</strong>：新建角色会自动继承。<br>真正发请求时以「角色卡 → 这个角色的 API」为准。</p>' +
+    '<div class="form-row"><p class="lbl">默认 Base URL</p><input class="field" id="setBase" value="' + esc(S.api.base || '') + '" placeholder="https://api.openai.com/v1" /></div>' +
     '<div class="form-row"><p class="lbl">API Key</p><input class="field" id="setKey" type="password" value="' + esc(S.api.key || '') + '" placeholder="sk-..." /></div>' +
     '<div class="form-row"><p class="lbl">模型 Model</p><input class="field" id="setModel" value="' + esc(S.api.model || '') + '" placeholder="gpt-4o-mini / deepseek-chat" /></div>' +
     '<div class="set-row"><div class="l"><b>离线演示模式</b><small>开启后用本地模板回复，不消耗额度</small></div><div class="switch' + (S.prefs.demo ? ' on' : '') + '" id="setDemo"></div></div>' +
@@ -2320,6 +2414,7 @@ function openSettings() {
     '<input type="range" id="setWords" min="100" max="1200" step="50" value="' + S.prefs.words + '" /></div>' +
     '<div class="form-row" style="margin-top:10px"><p class="lbl">语言风格</p><select class="field" id="setStyle">' +
     STYLE_LIST.map(s => '<option value="' + s + '"' + (s === S.prefs.style ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></div>' +
+    '<div class="form-row"><button class="btn btn-glow" id="setApply" style="width:100%">把默认 API 写入所有角色</button></div>' +
     '<div class="form-row"><button class="btn btn-glow" id="setTest" style="width:100%">测试连接</button>' +
     '<div id="setTestOut" style="font-size:11.5px;color:var(--ink3);margin-top:9px;line-height:1.65;white-space:pre-wrap"></div></div>' +
     '<div style="height:20px"></div></div>' +
@@ -2332,6 +2427,19 @@ function openSettings() {
   wrap.querySelector('#setStatus').onclick = function () { status = !status; this.classList.toggle('on', status); };
   wrap.querySelector('#setWords').oninput = function () {
     wrap.querySelector('#setWordsVal').textContent = this.value + ' 字';
+  };
+  wrap.querySelector('#setApply').onclick = () => {
+    const d = {
+      baseUrl: wrap.querySelector('#setBase').value.trim() || S.api.base,
+      apiKey: wrap.querySelector('#setKey').value.trim() || S.api.key,
+      model: wrap.querySelector('#setModel').value.trim() || S.api.model || 'gpt-4o-mini'
+    };
+    if (!d.baseUrl || !d.apiKey) { toast('先填好默认 Base URL 与 Key', true); return; }
+    let n = 0;
+    S.chars.forEach(c => { c.apiConfig = { baseUrl: d.baseUrl, apiKey: d.apiKey, model: d.model }; n++; });
+    saveState(); renderChatHeader(); renderChat();
+    console.log('状态变化:', '默认 API 已写入角色', n);
+    toast('已写入 ' + n + ' 个角色');
   };
   wrap.querySelector('#setTest').onclick = async () => {
     const out = wrap.querySelector('#setTestOut');
@@ -2441,6 +2549,7 @@ function bindApp() {
 }
 
 function boot() {
+  setBusy(false, 'boot');
   bindApp();
   renderChatHeader();
   renderChat();
