@@ -64,6 +64,42 @@ img{display:block;max-width:100%}
 .chip.on{background:rgba(180,139,255,.20);border-color:rgba(180,139,255,.7);color:#fff;box-shadow:0 0 18px -6px rgba(180,139,255,.9)}
 
 /* ============ 开场动画 ============ */
+/* ============ 创建世界：标签组 ============ */
+.wtag-h{margin:10px 0 6px;font-size:11.5px;letter-spacing:.06em;color:rgba(255,255,255,.46)}
+.wtag-nsfw{font-size:9px;padding:1px 5px;border-radius:6px;background:rgba(255,107,129,.18);
+  color:#ff9aa9;border:1px solid rgba(255,107,129,.34);letter-spacing:0;vertical-align:1px}
+.wtag-row{flex-wrap:wrap;gap:8px}
+.wtag{padding:7px 13px;font-size:12.5px;border-radius:999px;background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.1);color:rgba(255,255,255,.66);transition:.16s}
+.wtag.on{background:linear-gradient(120deg,rgba(180,139,255,.34),rgba(255,122,184,.3));
+  border-color:rgba(200,160,255,.6);color:#fff;box-shadow:0 6px 18px rgba(150,110,235,.22)}
+
+/* ============ 消息页：微信式玻璃列表 ============ */
+#view-msgs .page-body{padding-top:6px}
+#view-msgs .sec-title{margin:4px 2px 10px;font-size:12px;letter-spacing:.18em;color:rgba(255,255,255,.42)}
+#chatList{display:flex;flex-direction:column;gap:10px}
+.chat-item{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:20px;
+  background:rgba(20,20,30,.55);-webkit-backdrop-filter:blur(16px) saturate(1.2);backdrop-filter:blur(16px) saturate(1.2);
+  border:1px solid rgba(255,255,255,.08);box-shadow:0 10px 26px rgba(0,0,0,.28);
+  transition:transform .16s ease,background .2s ease,border-color .2s ease;position:relative;overflow:hidden}
+.chat-item:active{transform:scale(.985);background:rgba(28,26,42,.66)}
+.chat-item::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(120deg,rgba(255,255,255,.08),rgba(255,255,255,0) 42%)}
+.chat-item .ci-av{flex:0 0 auto;width:50px;height:50px;border-radius:16px;overflow:hidden;
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1)}
+.chat-item .ci-av img{width:100%;height:100%;object-fit:cover;display:block}
+.chat-item .ci-av .ph{width:100%;height:100%;display:flex;align-items:center;justify-content:center;
+  font-family:var(--serif);font-size:22px;color:rgba(255,255,255,.8)}
+.chat-item .ci-main{flex:1;min-width:0}
+.chat-item .ci-top{display:flex;align-items:baseline;gap:8px}
+.chat-item .ci-top b{font-size:15.5px;font-weight:600;color:#fff;max-width:56%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-item .ci-top em{margin-left:auto;font-style:normal;font-size:11px;color:rgba(255,255,255,.36);flex:0 0 auto}
+.chat-item .ci-msg{margin-top:5px;font-size:12.5px;line-height:1.5;color:rgba(255,255,255,.56);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-item .ci-del{flex:0 0 auto;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);color:rgba(255,255,255,.45);font-size:14px}
+.chat-item .ci-del:active{background:rgba(255,90,120,.18);color:#ff9aa9}
+
 /* ============ 启动动画（性能优化版） ============ */
 #splash{position:fixed;inset:0;z-index:200;background:#050505;overflow:hidden;
   transition:opacity .6s ease}
@@ -589,12 +625,6 @@ select.field{appearance:none;background-image:linear-gradient(45deg,transparent 
           <div class="tabs-line"><span class="on">对话</span></div>
         </div>
         <div class="page-body">
-          <div class="quick-grid">
-            <div class="q" data-quick="connect"><div class="ic" style="background:rgba(80,220,170,.16);color:#7ce5bb">◎</div><span>连接&amp;关注</span></div>
-            <div class="q" data-quick="like"><div class="ic" style="background:rgba(255,90,120,.16);color:#ff7c92">♥</div><span>新点赞</span></div>
-            <div class="q" data-quick="sub"><div class="ic" style="background:rgba(255,190,90,.16);color:#ffc46b">👥</div><span>新订阅</span></div>
-            <div class="q" data-quick="cmt"><div class="ic" style="background:rgba(90,180,255,.16);color:#7cc4ff">💬</div><span>新评论</span></div>
-          </div>
           <div class="sec-title">最近对话</div>
           <div id="chatList"></div>
         </div>
@@ -1405,6 +1435,9 @@ function buildSystem(c) {
     '深层人设：' + (c.persona || ''),
     st['所穿衣物'] ? '初始穿着：' + st['所穿衣物'] : '',
     st['地点'] ? '初始地点：' + st['地点'] : '',
+    (c.details && c.details.look)   ? '外貌 / 穿着细节：' + c.details.look : '',
+    (c.details && c.details.kink)   ? '隐藏性格 / 特殊癖好（仅在此虚构扮演中生效）：' + c.details.kink : '',
+    (c.details && c.details.secret) ? '专属的秘密（未到时机不主动揭晓）：' + c.details.secret : '',
     '',
     '【扮演规则】',
     '1. 你就是「' + c.name + '」本人，第一人称推进剧情；绝不代替用户（我）行动、说话、感受或替用户做决定。',
@@ -2057,12 +2090,13 @@ function renderMsgList() {
   }
   box.innerHTML = rows.map(r => {
     const last = r.s.messages[r.s.messages.length - 1];
-    const txt = String(last.content || '').replace(/\n/g, ' ').replace(/\s+/g, ' ');
+    const txt = String(last.content || '').replace(/\s+/g, ' ').trim();
+    const when = fmtTime(r.s.updated);
     return '<div class="chat-item" data-chat="' + r.id + '">' +
-      '<div class="av">' + avatarHTML(r.c) + '</div>' +
-      '<div class="col"><div class="r1"><b>' + esc(r.c.name) + '</b><em>' + fmtTime(r.s.updated) + '</em></div>' +
-      '<div class="r2">' + esc(txt.slice(0, 46)) + '</div></div>' +
-      '<button class="del" data-delchat="' + r.id + '">✕</button></div>';
+      '<div class="ci-av">' + avatarHTML(r.c) + '</div>' +
+      '<div class="ci-main"><div class="ci-top"><b>' + esc(r.c.name) + '</b><em>' + esc(when) + '</em></div>' +
+      '<div class="ci-msg">' + esc(txt.slice(0, 52)) + '</div></div>' +
+      '<button class="ci-del" data-delchat="' + r.id + '" title="清空">⋯</button></div>';
   }).join('');
 }
 function bindChatList() {
@@ -2686,12 +2720,24 @@ function renderWorld() {
     saveState(); renderWorld(); toast('已删除世界');
   });
 }
+const WTAG_GROUPS = [
+  { name: '时代与背景', items: ['赛博朋克', '中世纪魔法', '现代都市', '末日废土', '民国谍战'] },
+  { name: '世界法则', items: ['实力至上', '绝对规则', '异能觉醒', '全员发情'], nsfw: true },
+  { name: '两性设定', items: ['男女比例 1:100', '合法奴隶制', '魅魔世界'], nsfw: true }
+];
+
 function openWorldForm(id) {
   const w = (S.globalWorldviews || []).find(x => x.id === id) || null;
   const html = '<div class="sheet">' +
     '<div class="sheet-head"><h3>' + (w ? '编辑世界' : '创建世界') + '</h3><button class="icon-btn" data-close>✕</button></div>' +
     '<div class="sheet-body">' +
     '<div class="form-row"><p class="lbl">世界名</p><input class="field" id="wfName" placeholder="例如：雾港 1997 / 只有她一名女性的末世" value="' + esc(w ? w.name : '') + '" /></div>' +
+    '<div class="form-row"><p class="lbl">世界观标签 <span style="color:var(--ink3);font-weight:400">点选自动填入下方文本框</span></p>' +
+      WTAG_GROUPS.map(g =>
+        '<p class="wtag-h">' + g.name + (g.nsfw ? ' <span class="wtag-nsfw">NSFW</span>' : '') + '</p>' +
+        '<div class="seg wtag-row">' + g.items.map(v => '<div class="opt wtag" data-wtag="' + v + '">' + v + '</div>').join('') + '</div>'
+      ).join('') +
+    '</div>' +
     '<div class="form-row"><p class="lbl">规则与背景（≥300 字）</p><textarea class="field" id="wfContent" rows="10" placeholder="写下这个世界的时代、地点、权力结构、资源、禁忌、日常生活的样子……">' + esc(w ? w.content : '') + '</textarea>' +
     '<p style="font-size:11px;color:var(--ink3);margin-top:6px"><span id="wfCount">0</span> 字</p></div>' +
     '<div class="form-row"><p class="lbl">特有潜规则</p><textarea class="field" id="wfRules" rows="4" placeholder="例如：夜里十点后不能提名字；对守卫说谎会被听出来">' + esc(w ? w.rules : '') + '</textarea></div>' +
@@ -2701,6 +2747,20 @@ function openWorldForm(id) {
   const ta = wrap.querySelector('#wfContent');
   const cnt = () => wrap.querySelector('#wfCount').textContent = String(ta.value.trim().length);
   ta.oninput = cnt; cnt();
+  /* 标签点选：标签以「·」置顶写入文本框，正文照常手写 */
+  const chosen = [];
+  let base = ta.value.trim();
+  ta.oninput = () => { cnt(); if (!chosen.length) base = ta.value.trim(); };
+  const syncW = () => { ta.value = [chosen.join(' · '), base].filter(Boolean).join(' · '); cnt(); };
+  wrap.querySelectorAll('[data-wtag]').forEach(t => t.onclick = () => {
+    const v = t.dataset.wtag;
+    const i = chosen.indexOf(v);
+    if (i >= 0) { chosen.splice(i, 1); t.classList.remove('on'); }
+    else { chosen.push(v); t.classList.add('on'); }
+    syncW();
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = ta.value.length;
+  });
   wrap.querySelectorAll('[data-close]').forEach(b => b.onclick = closeLayer);
   wrap.querySelector('#wfOk').onclick = () => {
     const name = wrap.querySelector('#wfName').value.trim();
@@ -3473,8 +3533,9 @@ initLogin();
     '嘴上不饶人，句子却一句比一句软'
   ];
 
-  function localCard(sel) {
+  function localCard(sel, details) {
     sel = sel || {};
+    details = details || {};
     const pickOne = k => (sel[k] && sel[k].length ? rand(sel[k]) : rand(RAND_POOL[k]));
     const gender = rand(['女', '女', '女', '男']);
     const bg = pickOne('背景'), soc = pickOne('社会'), per = pickOne('性格'), rel = pickOne('关系'), wear = pickOne('穿着');
@@ -3492,6 +3553,9 @@ initLogin();
       '不太提自己的过去，' + rand(SECRET) + '。' +
       '至于眼下，' + rand(CONFLICT) + '，这件事' + pro + '谁也没说，只在你靠近的时候泄露一点点情绪。' +
       rand(TONE) + '。' +
+      (details.look ? '外貌与穿着上，' + details.look + '。' : '') +
+      (details.kink ? '私下里有个不太愿意让人知道的地方：' + details.kink + '。' : '') +
+      (details.secret ? '关于秘密——' + details.secret + '，这件事' + pro + '从不主动提。' : '') +
       '和' + pro + '相处久了会发现，' + pro + '的在意从来不说出口，总是落在一个动作、一句顺手的提醒里；真被问起来，' + pro + '会先否认，再小声补一句解释。';
     const act = rand(gender === '男' ? O_ACTS_M : O_ACTS_F);
     const act2 = rand(gender === '男' ? O_ACTS_M : O_ACTS_F);
@@ -3504,6 +3568,7 @@ initLogin();
         '家庭背景': bg + ' · ' + soc, '近期烦恼': rand(CONFLICT).slice(0, 26),
         '与他关系': rel, '所穿衣物': wear, '地点': scene, '时间': '傍晚'
       },
+      details: details,
       _meta: { bg, soc, per, rel, wear, gender }
     };
   }
@@ -3516,8 +3581,12 @@ initLogin();
     if (a < 0 || b < 0) return null;
     try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { return null; }
   }
-  async function aiCard(sel, onTick) {
-    const tags = Object.keys(sel).map(k => k + '：' + (sel[k].length ? sel[k].join('、') : '随机')).join('\n');
+  async function aiCard(sel, details) {
+    details = details || {};
+    const tags = Object.keys(sel).map(k => k + '：' + (sel[k].length ? sel[k].join('、') : '随机')).join('\n') +
+      (details.look   ? '\n补充外貌/穿着：' + details.look   : '') +
+      (details.kink   ? '\n隐藏性格/特殊癖好：' + details.kink : '') +
+      (details.secret ? '\n专属的秘密：' + details.secret      : '');
     const sys = '你是一位擅长安剧情景与人物塑造的中文小说作者。你要输出一张可以直接进入角色扮演的角色卡。' +
       '严格输出 JSON，不要任何解释、不要 markdown 代码块。字段：' +
       '{"name":"中文姓名","gender":"女或男","age":"数字或未知","intro":"一句话简介，30字以内","persona":"深层人设，不少于300字","opening":"开场白，动作放括号里，120字以内"}';
@@ -3538,6 +3607,7 @@ initLogin();
       opening: String(j.opening || '').trim() || '（对方抬眼看了看你）你来了。',
       art: '',
       status: emptyStatus(String(j.name)),
+      details: details,
       _meta: { bg: bgTag, soc: (sel['社会'] && sel['社会'][0]) || '', per: perTag, rel: (sel['关系'] && sel['关系'][0]) || '', wear: (sel['穿着'] && sel['穿着'][0]) || '', gender }
     };
   }
@@ -3550,6 +3620,12 @@ initLogin();
       body += '<div class="form-row"><p class="lbl">' + g + '</p><div class="seg" data-group="' + g + '">' +
         RAND_POOL[g].map(v => '<div class="opt" data-v="' + v + '">' + v + '</div>').join('') + '</div></div>';
     });
+    body += '<div class="form-row"><p class="lbl">补充外貌 / 穿着细节</p>' +
+      '<textarea class="field" id="rcLook" rows="3" placeholder="例如：左眼下有一颗小痣；校服外套总是松垮地挂在肩上；右手腕有一道旧疤"></textarea></div>' +
+      '<div class="form-row"><p class="lbl">隐藏性格 / 特殊癖好 <span style="color:#ff9aa9;font-weight:400">NSFW</span></p>' +
+      '<textarea class="field" id="rcKink" rows="3" placeholder="例如：被夸奖会反常地顺从；喜欢在对方睡着后盯着看很久；对某种气味上瘾"></textarea></div>' +
+      '<div class="form-row"><p class="lbl">专属的秘密</p>' +
+      '<textarea class="field" id="rcSecret" rows="3" placeholder="例如：抽屉里锁着一封没寄出的信；其实早就知道你的真实身份"></textarea></div>';
     const html = '<div class="sheet"><div class="grip"></div>' +
       '<div class="sheet-head"><h3>✦ 随机创建</h3><button class="close" data-close="1">✕</button></div>' +
       '<div class="sheet-body">' + body + '<div style="height:10px"></div></div>' +
@@ -3569,18 +3645,26 @@ initLogin();
     wrap.querySelector('#rcManual').onclick = () => { closeLayer(); setTimeout(() => openCreateForm(), 220); };
     wrap.querySelector('#rcGo').onclick = async () => {
       const btn = wrap.querySelector('#rcGo');
+      const val = id => (wrap.querySelector(id) ? wrap.querySelector(id).value.trim() : '');
+      const details = { look: val('#rcLook'), kink: val('#rcKink'), secret: val('#rcSecret') };
+      /* 手填细节同时作为「标签」参与拼Prompt，避免为空时污染 */
+      if (details.look)   sel['外貌细节'] = [details.look];
+      if (details.kink)   sel['隐藏性格/癖好'] = [details.kink];
+      if (details.secret) sel['专属秘密'] = [details.secret];
       btn.disabled = true; btn.textContent = '正在生成…';
       let c = null, usedAI = false;
       try {
         if (S.api.key && S.api.base) {
           btn.textContent = '模型正在写设定…';
-          c = await aiCard(sel);
+          c = await aiCard(sel, details);
           usedAI = true;
         }
       } catch (e) {
         toast('模型生成失败，改用本地模板：' + (e.message || ''), true);
       }
-      if (!c) { btn.textContent = '正在组合角色…'; await sleep(280); c = localCard(sel); }
+      if (!c) { btn.textContent = '正在组合角色…'; await sleep(280); c = localCard(sel, details); }
+      c.details = details;
+      saveState();
       ensureArt(c, true);
       S.chars.push(c);
       S.sessions[c.id] = { messages: [], updated: Date.now() };
